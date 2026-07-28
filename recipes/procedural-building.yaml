@@ -1,0 +1,38 @@
+name: procedural-building
+version: 0.1.0
+description: 参数化建筑体块的示例 Recipe
+parameters:
+  width:
+    type: float
+    default: 12.0
+    description: 建筑宽度（米）
+  depth:
+    type: float
+    default: 8.0
+    description: 建筑深度（米）
+  floors:
+    type: int
+    default: 5
+    description: 楼层数量
+steps:
+  - tool: create_block
+    arguments:
+      object_id: building_mass
+      width: ${width}
+      depth: ${depth}
+  - tool: add_floor_array
+    arguments:
+      target: building_mass
+      count: ${floors}
+  - tool: generate_windows
+    arguments:
+      target: building_mass
+  - tool: assign_material_set
+    arguments:
+      target: building_mass
+      preset: architectural_neutral
+  - tool: setup_three_point_lighting
+    arguments:
+      target: building_mass
+successful_runs: 0
+verified: false

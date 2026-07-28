@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Blender Agent 工作台</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0e1114;
+    --panel: #151a1f;
+    --panel-2: #1c232b;
+    --stroke: #2a333c;
+    --text: #e7ebea;
+    --text-2: #9aa5ad;
+    --text-3: #66727c;
+    --accent: #d9772c;
+    --accent-soft: rgba(217, 119, 44, .14);
+    --ok: #3fb96e;
+    --warn: #d9a13c;
+    --err: #d95c5c;
+    --info: #5c9bd9;
+    --skill: #4db6a0;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: "IBM Plex Sans", "Microsoft YaHei", sans-serif;
+    font-size: 14px; line-height: 1.5; height: 100vh; overflow: hidden;
+  }
+  .layout { display: grid; grid-template-columns: 360px 1fr; height: 100vh; }
+
+  .sidebar {
+    border-right: 1px solid var(--stroke); display: flex; flex-direction: column;
+    background: var(--panel); overflow: hidden;
+  }
+  .brand {
+    padding: 16px 18px; border-bottom: 1px solid var(--stroke);
+    display: flex; align-items: center; gap: 10px;
+  }
+  .brand .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--err); flex-shrink: 0; }
+  .brand .dot.online { background: var(--ok); }
+  .brand h1 { font-size: 16px; font-weight: 600; letter-spacing: -0.02em; }
+  .brand .sub { font-size: 11px; color: var(--text-3); margin-left: auto; font-family: "IBM Plex Mono", monospace; }
+
+  .composer { padding: 14px 16px; border-bottom: 1px solid var(--stroke); }
+  .composer textarea {
+    width: 100%; min-height: 88px; resize: vertical;
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--stroke);
+    border-radius: 8px; padding: 10px 12px; font: inherit; outline: none;
+  }
+  .composer textarea:focus { border-color: var(--accent); }
+  .composer .row { display: flex; gap: 8px; margin-top: 8px; }
+  .composer input {
+    flex: 1; background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--stroke); border-radius: 8px; padding: 7px 10px;
+    font: inherit; outline: none; min-width: 0;
+  }
+  .composer input:focus { border-color: var(--accent); }
+  .composer button {
+    margin-top: 10px; width: 100%; padding: 10px; border: none; border-radius: 8px;
+    background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+  }
+  .composer button:disabled { opacity: .5; cursor: default; }
+  .composer .model-row {
+    display: grid; grid-template-columns: 1fr; gap: 6px; margin-top: 8px;
+  }
+  .composer label.model-pick {
+    display: grid; grid-template-columns: 52px 1fr; gap: 8px; align-items: center;
+    font-size: 11px; color: var(--text-3);
+  }
+  .composer select {
+    width: 100%; background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--stroke); border-radius: 8px; padding: 6px 8px;
+    font: inherit; outline: none;
+  }
+  .composer select:focus { border-color: var(--accent); }
+  .reason-block {
+    background: var(--panel); border: 1px solid var(--stroke); border-radius: 8px;
+    padding: 10px 12px; margin-bottom: 8px;
+  }
+  .reason-block summary {
+    cursor: pointer; font-weight: 600; font-size: 13px; color: var(--text);
+  }
+  .reason-block .meta-line {
+    font-size: 11px; color: var(--text-3); margin: 4px 0 8px;
+    font-family: "IBM Plex Mono", monospace;
+  }
+  .reason-block pre {
+    white-space: pre-wrap; font-family: "IBM Plex Mono", monospace;
+    font-size: 12px; color: var(--text-2); max-height: 240px; overflow: auto;
+  }
+  .evt.llm::before { background: #b07ad9; }
+  .evt.model_fallback::before { background: var(--warn); }
+  .evt.llm .kind { color: #b07ad9; }
+  .evt.model_fallback .kind { color: var(--warn); width: 70px; }
+
+  .tasklist { flex: 1; overflow-y: auto; padding: 8px; }
+  .task {
+    padding: 10px 12px; border-radius: 8px; cursor: pointer; margin-bottom: 4px;
+    border: 1px solid transparent;
+  }
+  .task:hover { background: var(--panel-2); }
+  .task.active { background: var(--accent-soft); border-color: var(--accent); }
+  .task .goal { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .task .meta { display: flex; gap: 8px; align-items: center; margin-top: 4px; font-size: 11px; color: var(--text-3); flex-wrap: wrap; }
+
+  .badge {
+    display: inline-block; padding: 1px 8px; border-radius: 10px;
+    font-size: 11px; font-weight: 600;
+  }
+  .badge.succeeded { background: rgba(63,185,110,.15); color: var(--ok); }
+  .badge.failed, .badge.crashed { background: rgba(217,92,92,.15); color: var(--err); }
+  .badge.needs_review { background: rgba(217,161,60,.15); color: var(--warn); }
+  .badge.queued, .badge.created { background: rgba(99,99,110,.2); color: var(--text-2); }
+  .badge.running { background: rgba(92,155,217,.15); color: var(--info); }
+
+  .main { overflow-y: auto; padding: 22px 28px; }
+  .empty { color: var(--text-3); text-align: center; margin-top: 22vh; }
+  .empty p { margin-bottom: 8px; }
+  .empty .hint { font-size: 12px; }
+
+  .head { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 16px; }
+  .head h2 { font-size: 18px; font-weight: 600; flex: 1; letter-spacing: -0.02em; }
+  .head-actions { display: flex; gap: 8px; flex-shrink: 0; }
+  .head-actions button {
+    border: 1px solid var(--stroke); background: var(--panel-2); color: var(--text-2);
+    border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 12px; cursor: pointer;
+  }
+  .head-actions button:hover { border-color: var(--accent); color: var(--text); }
+  .head-actions button.danger { color: var(--err); border-color: rgba(217,92,92,.35); }
+  .head-actions button.danger:hover { background: rgba(217,92,92,.12); }
+  .head-actions button:disabled { opacity: .45; cursor: default; }
+  .badge.cancelled { background: rgba(99,99,110,.2); color: var(--text-2); }
+  .stats { display: flex; gap: 28px; margin-bottom: 20px; flex-wrap: wrap; }
+  .stat .v { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stat .l { font-size: 11px; color: var(--text-3); margin-top: 2px; }
+
+  section { margin-bottom: 24px; }
+  section > h3 {
+    font-size: 11px; text-transform: uppercase; letter-spacing: .1em;
+    color: var(--text-3); margin-bottom: 10px; font-weight: 600;
+  }
+
+  .final-card {
+    background: var(--panel);
+    border: 1px solid var(--stroke);
+    border-radius: 12px;
+    padding: 16px 18px;
+    display: grid;
+    grid-template-columns: 1.2fr 1fr;
+    gap: 18px;
+  }
+  @media (max-width: 960px) {
+    .layout { grid-template-columns: 1fr; }
+    .final-card { grid-template-columns: 1fr; }
+  }
+  .final-card .score-big {
+    font-size: 36px; font-weight: 700; letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+  }
+  .final-card .score-big.pass { color: var(--ok); }
+  .final-card .score-big.fail { color: var(--err); }
+  .final-card .score-big.pending { color: var(--text-3); }
+  .final-meta { color: var(--text-2); font-size: 13px; margin-top: 6px; }
+  .final-meta div { margin-bottom: 3px; }
+
+  .renders { display: flex; gap: 10px; flex-wrap: wrap; }
+  .renders img {
+    height: 148px; border-radius: 8px; border: 1px solid var(--stroke); cursor: pointer;
+    object-fit: cover; background: #000;
+  }
+  .renders img.beauty { height: 240px; }
+
+  .issues .issue {
+    background: var(--panel); border: 1px solid var(--stroke); border-radius: 8px;
+    padding: 9px 12px; margin-bottom: 6px; display: flex; gap: 10px; align-items: baseline;
+  }
+  .sev { font-size: 11px; font-weight: 700; text-transform: uppercase; flex-shrink: 0; }
+  .sev.critical, .sev.high { color: var(--err); }
+  .sev.medium { color: var(--warn); }
+  .sev.low, .sev.info { color: var(--text-2); }
+
+  .filters { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+  .filter {
+    border: 1px solid var(--stroke); background: var(--panel-2); color: var(--text-2);
+    border-radius: 999px; padding: 4px 12px; font-size: 12px; cursor: pointer; font: inherit;
+  }
+  .filter.active { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+
+  .timeline { border-left: 2px solid var(--stroke); margin-left: 6px; padding-left: 16px; }
+  .evt { position: relative; padding: 5px 0; display: flex; gap: 10px; align-items: baseline; }
+  .evt::before {
+    content: ""; position: absolute; left: -21px; top: 12px;
+    width: 8px; height: 8px; border-radius: 50%; background: var(--text-3);
+  }
+  .evt.tool::before { background: var(--accent); }
+  .evt.hook::before { background: var(--info); }
+  .evt.skill::before { background: var(--skill); }
+  .evt.phase::before { background: var(--text-2); }
+  .evt.fail::before { background: var(--err); }
+  .evt .kind {
+    font-size: 10px; font-weight: 700; text-transform: uppercase; width: 46px;
+    flex-shrink: 0; color: var(--text-3); font-family: "IBM Plex Mono", monospace;
+  }
+  .evt.tool .kind { color: var(--accent); }
+  .evt.hook .kind { color: var(--info); }
+  .evt.skill .kind { color: var(--skill); }
+  .evt .name { font-weight: 600; font-size: 13px; flex-shrink: 0; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .evt .detail {
+    color: var(--text-3); font-size: 12px; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; font-family: "IBM Plex Mono", monospace;
+  }
+  .evt .ts { margin-left: auto; color: var(--text-3); font-size: 11px; flex-shrink: 0; font-family: "IBM Plex Mono", monospace; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    background: var(--panel-2); border: 1px solid var(--stroke); border-radius: 20px;
+    padding: 2px 10px; font-size: 12px; color: var(--text-2);
+  }
+  .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .meta-card { background: var(--panel); border: 1px solid var(--stroke); border-radius: 10px; padding: 14px; }
+  .meta-card h4 { font-size: 12px; color: var(--text-2); margin-bottom: 8px; }
+  .meta-card .pref-row {
+    display: grid; grid-template-columns: 64px 1fr; gap: 8px; align-items: center;
+    margin-bottom: 8px; font-size: 12px; color: var(--text-3);
+  }
+  .meta-card select.pref-select {
+    width: 100%; background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--stroke); border-radius: 8px; padding: 6px 8px;
+    font: inherit; outline: none;
+  }
+  .meta-card select.pref-select:focus { border-color: var(--accent); }
+
+  .scene-json {
+    background: var(--panel); border: 1px solid var(--stroke); border-radius: 8px;
+    padding: 12px; font-family: "IBM Plex Mono", monospace; font-size: 11px;
+    color: var(--text-2); max-height: 220px; overflow: auto; white-space: pre-wrap;
+  }
+
+  .followup {
+    margin-top: 16px; background: var(--panel); border: 1px solid var(--stroke);
+    border-radius: 12px; padding: 14px 16px;
+  }
+  .followup h3 { margin-bottom: 8px; }
+  .followup textarea {
+    width: 100%; min-height: 72px; resize: vertical;
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--stroke);
+    border-radius: 8px; padding: 10px 12px; font: inherit; outline: none;
+  }
+  .followup textarea:focus { border-color: var(--accent); }
+  .followup .actions { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
+  .followup button {
+    padding: 8px 14px; border: none; border-radius: 8px;
+    background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+  }
+  .followup button:disabled { opacity: .5; cursor: default; }
+  .followup .history { margin-top: 10px; }
+  .followup .history div {
+    font-size: 12px; color: var(--text-2); padding: 4px 0;
+    border-bottom: 1px solid var(--stroke);
+  }
+  .lightbox {
+    position: fixed; inset: 0; background: rgba(0,0,0,.85); display: none;
+    align-items: center; justify-content: center; z-index: 10; cursor: zoom-out;
+  }
+  .lightbox img { max-width: 92vw; max-height: 92vh; border-radius: 8px; }
+  .lightbox.show { display: flex; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="dot" id="blenderDot" title="Blender 连接状态"></span>
+      <h1>Blender Agent</h1>
+      <span class="sub" id="version"></span>
+    </div>
+    <form class="composer" id="composer">
+      <textarea id="goal" placeholder="描述建模目标，例如：&#10;建一个 2 米的立方体，摄影棚三点布光" required></textarea>
+      <div class="row">
+        <input id="style" placeholder="风格（可选）">
+        <input id="maxIter" type="number" min="0" max="10" placeholder="修正轮数" style="flex:0 0 90px">
+      </div>
+      <div class="model-row">
+        <label class="model-pick">规划<select id="plannerModel"></select></label>
+        <label class="model-pick">代码<select id="codeModel"></select></label>
+        <label class="model-pick">评测<select id="criticModel"></select></label>
+      </div>
+      <button type="submit" id="submitBtn">提交建模任务</button>
+    </form>
+    <div class="tasklist" id="tasklist"></div>
+  </aside>
+
+  <main class="main" id="main">
+    <div class="empty" id="emptyHint">
+      <p>提交一个建模任务，或从左侧选择任务查看详情</p>
+      <p class="hint">可查看状态、渲染结果，以及每个任务调用的 Tool / Skill / Hook</p>
+    </div>
+    <div id="detail" style="display:none"></div>
+    <div id="metaPanel"></div>
+  </main>
+</div>
+<div class="lightbox" id="lightbox" onclick="this.classList.remove('show')"><img id="lightboxImg"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let selectedId = null;
+let meta = null;
+let activityFilter = "all";
+let latestDetail = null;
+let lastDetailStamp = "";
+let lastTasksStamp = "";
+let detailTimer = null;
+let tasksTimer = null;
+let lastPollMode = "";
+
+const STATUS_ZH = {
+  queued: "排队中", created: "已创建", planning: "规划中", building: "建模中",
+  verifying: "验证中", rendering: "渲染中", critiquing: "评测中", fixing: "修正中",
+  succeeded: "成功", needs_review: "需人工审核", failed: "失败", cancelled: "已终止",
+};
+const RUNNING = new Set(["planning","building","verifying","rendering","critiquing","fixing"]);
+const TERMINAL = new Set(["succeeded", "failed", "needs_review", "crashed", "cancelled"]);
+
+function isTerminal(status) {
+  return TERMINAL.has(status);
+}
+function detailStamp(t) {
+  return JSON.stringify({
+    id: t.id,
+    status: t.status,
+    iteration: t.iteration,
+    score: t.score,
+    error: t.error,
+    filter: activityFilter,
+    activity: t.activity?.length ?? 0,
+    lastSeq: t.activity?.length ? t.activity[t.activity.length - 1].seq : -1,
+    beauty: t.renders?.beauty ?? null,
+    views: t.renders?.views ?? [],
+    issues: t.critique?.issues?.length ?? 0,
+    events: t.state_events ?? [],
+    object_count: t.final?.object_count ?? 0,
+    sceneName: t.scene?.name ?? null,
+  });
+}
+function tasksStamp(tasks) {
+  return JSON.stringify({
+    selectedId,
+    items: tasks.map(t => ({
+      id: t.id, status: t.status, iteration: t.iteration, score: t.score,
+      tool: t.counts?.tool ?? 0, hook: t.counts?.hook ?? 0, skill: t.counts?.skill ?? 0,
+    })),
+  });
+}
+
+function schedulePolling(tasks) {
+  const selected = tasks
+    ? tasks.find((t) => t.id === selectedId)
+    : (latestDetail && latestDetail.id === selectedId ? latestDetail : null);
+  const selectedRunning = !!(selected && !isTerminal(selected.status));
+  const anyRunning = tasks
+    ? tasks.some((t) => !isTerminal(t.status))
+    : selectedRunning;
+  const mode = `${selectedId || ""}:${selectedRunning ? 1 : 0}:${anyRunning ? 1 : 0}`;
+  if (mode === lastPollMode && tasksTimer) return;
+  lastPollMode = mode;
+
+  clearInterval(detailTimer);
+  clearInterval(tasksTimer);
+  detailTimer = null;
+  tasksTimer = null;
+
+  // Finished selected task: stop detail polling to avoid innerHTML/image flicker.
+  if (selectedRunning) {
+    detailTimer = setInterval(() => loadDetail(false), 2000);
+  }
+  // Keep a light task-list poll so new/queued items still appear.
+  tasksTimer = setInterval(loadTasks, anyRunning ? 3000 : 10000);
+}
+
+function badge(status) {
+  const cls = RUNNING.has(status) ? "running" : status;
+  return `<span class="badge ${cls}">${STATUS_ZH[status] || status}</span>`;
+}
+function fmtTime(ts) {
+  return new Date(ts * 1000).toLocaleTimeString("zh-CN", { hour12: false });
+}
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
+}
+
+async function loadHealth() {
+  try {
+    const h = await (await fetch("/api/health")).json();
+    $("blenderDot").classList.toggle("online", h.blender);
+    $("version").textContent = "v" + h.version;
+  } catch { $("blenderDot").classList.remove("online"); }
+}
+
+async function loadMeta() {
+  meta = await (await fetch("/api/meta")).json();
+  fillModelSelects();
+  renderMetaPanel();
+}
+
+function catalogForRole(role) {
+  return (meta?.catalog || []).filter(e => (e.roles || []).includes(role));
+}
+
+function fillModelSelects() {
+  if (!meta) return;
+  const specs = [
+    ["plannerModel", "planner", meta.models.planner],
+    ["codeModel", "code_expert", meta.models.code_expert],
+    ["criticModel", "critic", meta.models.critic],
+  ];
+  for (const [elId, role, preferred] of specs) {
+    const el = $(elId);
+    const options = catalogForRole(role);
+    el.innerHTML = options.map(o =>
+      `<option value="${esc(o.id)}" ${o.id === preferred ? "selected" : ""}>${esc(o.label)}</option>`
+    ).join("");
+    if (!options.some(o => o.id === preferred) && preferred) {
+      el.innerHTML = `<option value="${esc(preferred)}" selected>${esc(preferred)}</option>` + el.innerHTML;
+    }
+  }
+}
+
+function renderFallbackList(items) {
+  if (!items?.length) return `<div style="color:var(--text-3)">（未配置）</div>`;
+  return items.map((id, i) =>
+    `<div style="font-size:12px;font-family:IBM Plex Mono,monospace">${i + 1}. ${esc(id)}</div>`
+  ).join("");
+}
+
+function roleOptionsHtml(role, preferred) {
+  const options = catalogForRole(role);
+  let html = options.map(o =>
+    `<option value="${esc(o.id)}" ${o.id === preferred ? "selected" : ""}>${esc(o.label)}</option>`
+  ).join("");
+  if (preferred && !options.some(o => o.id === preferred)) {
+    html = `<option value="${esc(preferred)}" selected>${esc(preferred)}</option>` + html;
+  }
+  return html;
+}
+
+function renderMetaPanel() {
+  if (!meta || selectedId) { $("metaPanel").innerHTML = ""; return; }
+  const hooksHtml = Object.entries(meta.hooks).map(([evt, hs]) =>
+    `<div style="margin-bottom:4px"><span class="chip">${esc(evt)}</span> ${hs.map(h => esc(h)).join(", ")}</div>`).join("");
+  const catalogHtml = (meta.catalog || []).map(e => `
+    <div style="margin-bottom:8px">
+      <b>${esc(e.label)}</b>
+      <div style="font-size:11px;color:var(--text-3);font-family:IBM Plex Mono,monospace">${esc(e.id)}</div>
+      <div class="chips" style="margin-top:4px">
+        ${(e.roles || []).map(r => `<span class="chip">${esc(r)}</span>`).join("")}
+        ${e.vision ? `<span class="chip">vision</span>` : ""}
+      </div>
+    </div>`).join("") || "无";
+  $("metaPanel").innerHTML = `
+    <section><h3>全部模型配置</h3>
+    <div class="meta-grid">
+      <div class="meta-card"><h4>默认首选</h4>
+        <div class="pref-row">规划
+          <select class="pref-select" id="defaultPlanner"
+            onchange="updateDefaultModel('planner', this.value)">
+            ${roleOptionsHtml("planner", meta.models.planner)}
+          </select>
+        </div>
+        <div class="pref-row">代码
+          <select class="pref-select" id="defaultCode"
+            onchange="updateDefaultModel('code_expert', this.value)">
+            ${roleOptionsHtml("code_expert", meta.models.code_expert)}
+          </select>
+        </div>
+        <div class="pref-row">评测
+          <select class="pref-select" id="defaultCritic"
+            onchange="updateDefaultModel('critic', this.value)">
+            ${roleOptionsHtml("critic", meta.models.critic)}
+          </select>
+        </div>
+        <div style="margin-top:8px;color:var(--text-3);font-size:12px">同模型重试 ${meta.retries_per_model ?? 3} 次后按右侧顺位回退</div>
+      </div>
+      <div class="meta-card"><h4>规划顺位</h4>${renderFallbackList(meta.planner_fallback)}</div>
+      <div class="meta-card"><h4>代码顺位</h4>${renderFallbackList(meta.code_expert_fallback)}</div>
+      <div class="meta-card"><h4>评测顺位</h4>${renderFallbackList(meta.critic_fallback)}</div>
+      <div class="meta-card"><h4>模型目录</h4>${catalogHtml}</div>
+      <div class="meta-card"><h4>可用工具（${meta.tools.length}）</h4>
+        <div class="chips">${meta.tools.map(t => `<span class="chip">${esc(t)}</span>`).join("")}</div></div>
+      <div class="meta-card"><h4>已加载 Skill（${meta.skills.length}）</h4>
+        ${meta.skills.map(s => `<div>${esc(s.name)}<br><span style="color:var(--text-3);font-size:11px">${s.keywords.map(esc).join(" · ")}</span></div>`).join("") || "无"}</div>
+      <div class="meta-card"><h4>已注册 Hook</h4>${hooksHtml || "无"}</div>
+    </div></section>`;
+}
+
+async function updateDefaultModel(role, modelId) {
+  const body = {};
+  body[role] = modelId;
+  const resp = await fetch("/api/meta/models", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!resp.ok) {
+    alert("更新默认模型失败：" + (await resp.text()));
+    await loadMeta();
+    return;
+  }
+  meta = await resp.json();
+  fillModelSelects();
+  renderMetaPanel();
+}
+
+async function loadTasks() {
+  const tasks = await (await fetch("/api/tasks")).json();
+  const stamp = tasksStamp(tasks);
+  if (stamp === lastTasksStamp) {
+    schedulePolling(tasks);
+    return;
+  }
+  lastTasksStamp = stamp;
+  $("tasklist").innerHTML = tasks.map(t => `
+    <div class="task ${t.id === selectedId ? "active" : ""}" onclick="selectTask('${t.id}')">
+      <div class="goal">${esc(t.goal)}</div>
+      <div class="meta">${badge(t.status)}
+        <span>第 ${t.iteration}/${t.max_iterations} 轮</span>
+        ${t.score != null ? `<span>评分 ${t.score.toFixed(2)}</span>` : ""}
+        <span>T${t.counts?.tool ?? 0}/H${t.counts?.hook ?? 0}/S${t.counts?.skill ?? 0}</span>
+        <span style="margin-left:auto">${fmtTime(t.created_at)}</span>
+      </div>
+    </div>`).join("") || `<div style="padding:16px;color:var(--text-3);font-size:12px">暂无任务</div>`;
+  schedulePolling(tasks);
+}
+
+async function selectTask(id) {
+  selectedId = id;
+  activityFilter = "all";
+  lastDetailStamp = "";
+  $("emptyHint").style.display = "none";
+  $("metaPanel").innerHTML = "";
+  await loadDetail(true);
+  await loadTasks();
+}
+
+function setFilter(kind) {
+  activityFilter = kind;
+  lastDetailStamp = "";
+  if (latestDetail) {
+    const main = $("main");
+    const scrollTop = main.scrollTop;
+    renderDetail(latestDetail);
+    lastDetailStamp = detailStamp(latestDetail);
+    main.scrollTop = scrollTop;
+  }
+}
+
+function renderTimeline(activity) {
+  const filtered = activityFilter === "all"
+    ? activity
+    : activity.filter(e => e.kind === activityFilter);
+  if (!filtered.length) {
+    return `<div style="color:var(--text-3);font-size:12px">当前筛选下没有事件</div>`;
+  }
+  return `<div class="timeline">
+    ${filtered.map(e => `<div class="evt ${e.kind}${e.ok ? "" : " fail"}">
+      <span class="kind">${e.kind}</span>
+      <span class="name" title="${esc(e.name)}">${esc(e.name)}${e.ok ? "" : " ✕"}</span>
+      <span class="detail" title="${esc(e.detail)}">${esc(e.detail)}</span>
+      <span class="ts">${fmtTime(e.timestamp)}</span>
+    </div>`).join("")}
+  </div>`;
+}
+
+function renderDetail(t) {
+  latestDetail = t;
+  const counts = t.counts || { tool: 0, hook: 0, skill: 0, llm: 0, model_fallback: 0 };
+  const final = t.final || {};
+  const score = t.score;
+  const scoreCls = score == null ? "pending"
+    : (score >= (final.minimum_score ?? 0.75) ? "pass" : "fail");
+  const ROLE_ZH = { planner: "规划", code_expert: "代码", critic: "评测", fix: "修正" };
+
+  // No Date.now() busting — that forced image reload every poll and caused flicker.
+  const rendersHtml = t.renders?.beauty ? `
+    <section><h3>渲染结果</h3><div class="renders">
+      <img class="beauty" src="${esc(t.renders.beauty)}" onclick="zoom(this.src)" title="Beauty">
+      ${t.renders.views.map((v, i) => `<img src="${esc(v)}" onclick="zoom(this.src)" title="View ${i+1}">`).join("")}
+    </div></section>` : "";
+
+  const issuesHtml = (t.critique?.issues?.length) ? `
+    <section><h3>评测问题（${t.critique.issues.length}）</h3><div class="issues">
+      ${t.critique.issues.map(i => `<div class="issue">
+        <span class="sev ${i.severity}">${esc(i.severity)}</span>
+        <div><b>${esc(i.category)}</b>${i.target ? ` · ${esc(i.target)}` : ""}
+          <div style="color:var(--text-2);font-size:12px">${esc(i.evidence)}</div>
+          <div style="color:var(--accent);font-size:12px">建议：${esc(i.suggestion)}</div>
+        </div></div>`).join("")}
+    </div></section>` : "";
+
+  const mc = t.model_choice || {};
+  const modelChoiceHtml = Object.keys(mc).length ? `
+    <section><h3>本任务模型</h3>
+      <div class="scene-json">${esc(JSON.stringify(mc, null, 2))}</div>
+    </section>` : "";
+
+  const reasoningHtml = (t.reasoning?.length) ? `
+    <section><h3>模型推理</h3>
+      ${t.reasoning.map((r, idx) => `
+        <details class="reason-block" ${idx === t.reasoning.length - 1 ? "open" : ""}>
+          <summary>${esc(ROLE_ZH[r.role] || r.role)} · 第 ${r.iteration} 轮</summary>
+          <div class="meta-line">${esc(r.source)}${r.model ? " · " + esc(r.model) : ""}</div>
+          <pre>${esc(r.text)}</pre>
+        </details>`).join("")}
+    </section>` : "";
+
+  const planHtml = t.action_plan?.steps?.length ? `
+    <section><h3>ActionPlan（${t.action_plan.steps.length} 步）</h3>
+      <div class="scene-json">${esc(JSON.stringify(t.action_plan.steps, null, 2))}</div>
+    </section>` : "";
+
+  const sceneHtml = t.scene ? `
+    <section><h3>SceneSpec</h3>
+      <div class="scene-json">${esc(JSON.stringify(t.scene, null, 2))}</div>
+    </section>` : "";
+
+  const filterBtns = [
+    ["all", `全部 ${t.activity.length}`],
+    ["tool", `Tool ${counts.tool || 0}`],
+    ["llm", `LLM ${counts.llm || 0}`],
+    ["model_fallback", `回退 ${counts.model_fallback || 0}`],
+    ["hook", `Hook ${counts.hook || 0}`],
+    ["skill", `Skill ${counts.skill || 0}`],
+    ["phase", `Phase`],
+  ].map(([k, label]) =>
+    `<button class="filter ${activityFilter === k ? "active" : ""}" onclick="setFilter('${k}')">${label}</button>`
+  ).join("");
+
+  const eventsHtml = t.state_events?.length ? `
+    <section><h3>流程备注</h3>
+      ${t.state_events.map(e => `<div style="color:var(--text-2);font-size:12px">· ${esc(e)}</div>`).join("")}
+    </section>` : "";
+
+  const canContinue = TERMINAL.has(t.status) && t.mode !== "inspect";
+  const isRunning = t.status === "queued" || RUNNING.has(t.status);
+  const canDelete = TERMINAL.has(t.status);
+  const followHist = (t.follow_ups || []).map((m, i) =>
+    `<div><b>#${i + 1}</b> ${esc(m)}</div>`
+  ).join("");
+  const followupHtml = canContinue ? `
+    <section class="followup">
+      <h3>继续提问 / 修复</h3>
+      <p style="color:var(--text-3);font-size:12px;margin-bottom:8px">
+        针对本任务补充要求，例如：叶子再薄一点、颜色改绿、往右挪。每次发送后会完整走一遍：
+        按你的要求建模 → 打分 → 修改 → 打分…（修正轮数与新建任务相同）。
+      </p>
+      <textarea id="followupMsg" placeholder="输入补充要求或修复说明…"></textarea>
+      <div class="actions">
+        <button type="button" id="followupBtn" onclick="submitFollowup()">发送并继续</button>
+      </div>
+      ${followHist ? `<div class="history"><div style="color:var(--text-3);margin-bottom:4px">历史补充</div>${followHist}</div>` : ""}
+    </section>` : (t.follow_ups?.length ? `
+    <section class="followup">
+      <h3>历史补充</h3>
+      <div class="history">${followHist}</div>
+    </section>` : "");
+
+  const actionBtns = `
+    <div class="head-actions">
+      ${isRunning ? `<button type="button" class="danger" onclick="cancelSelectedTask()">终止任务</button>` : ""}
+      ${canDelete ? `<button type="button" class="danger" onclick="deleteSelectedTask()">删除任务</button>` : ""}
+    </div>`;
+
+  $("detail").style.display = "block";
+  $("detail").innerHTML = `
+    <div class="head"><h2>${esc(t.goal)}</h2>${badge(t.status)}${actionBtns}</div>
+    <div class="stats">
+      <div class="stat"><div class="v">${t.iteration}/${t.max_iterations}</div><div class="l">修正轮数</div></div>
+      <div class="stat"><div class="v">${score != null ? score.toFixed(2) : "—"}</div><div class="l">视觉评分</div></div>
+      <div class="stat"><div class="v">${counts.tool || 0}</div><div class="l">工具调用</div></div>
+      <div class="stat"><div class="v">${counts.llm || 0}</div><div class="l">LLM 调用</div></div>
+      <div class="stat"><div class="v">${counts.skill || 0}</div><div class="l">Skill 注入</div></div>
+    </div>
+
+    <section><h3>最终结果</h3>
+      <div class="final-card">
+        <div>
+          <div class="score-big ${scoreCls}">${score != null ? score.toFixed(2) : "—"}</div>
+          <div class="final-meta">
+            <div>达标线：${(final.minimum_score ?? 0.75).toFixed(2)}</div>
+            <div>状态：${STATUS_ZH[t.status] || t.status}</div>
+            <div>问题数：${final.issue_count ?? 0}</div>
+            <div>场景对象：${final.object_count ?? 0}</div>
+            ${t.checkpoint ? `<div>Checkpoint：${esc(t.checkpoint)}</div>` : ""}
+          </div>
+        </div>
+        <div class="final-meta">
+          <div><b>本任务调用摘要</b></div>
+          <div>Tool：${counts.tool || 0} 次</div>
+          <div>LLM：${counts.llm || 0} 次</div>
+          <div>回退：${counts.model_fallback || 0} 次</div>
+          <div>Skill：${counts.skill || 0} 次</div>
+          ${t.error ? `<div style="color:var(--err);margin-top:8px">${esc(t.error)}</div>` : ""}
+        </div>
+      </div>
+    </section>
+
+    ${followupHtml}
+    ${rendersHtml}${issuesHtml}${modelChoiceHtml}${reasoningHtml}${planHtml}${sceneHtml}
+
+    <section>
+      <h3>执行时间线</h3>
+      <div class="filters">${filterBtns}</div>
+      ${renderTimeline(t.activity || [])}
+    </section>
+    ${eventsHtml}`;
+}
+
+async function submitFollowup() {
+  if (!selectedId) return;
+  const box = $("followupMsg");
+  const btn = $("followupBtn");
+  const message = (box?.value || "").trim();
+  if (!message) { alert("请先输入补充要求"); return; }
+  if (btn) btn.disabled = true;
+  try {
+    const resp = await fetch(`/api/tasks/${selectedId}/continue`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message }),
+    });
+    if (!resp.ok) {
+      alert("继续失败：" + (await resp.text()));
+      return;
+    }
+    lastDetailStamp = "";
+    await loadDetail(true);
+    await loadTasks();
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function cancelSelectedTask() {
+  if (!selectedId) return;
+  if (!confirm("确定终止当前正在运行的任务？")) return;
+  const resp = await fetch(`/api/tasks/${selectedId}/cancel`, { method: "POST" });
+  if (!resp.ok) {
+    alert("终止失败：" + (await resp.text()));
+    return;
+  }
+  lastDetailStamp = "";
+  await loadDetail(true);
+  await loadTasks();
+}
+
+async function deleteSelectedTask() {
+  if (!selectedId) return;
+  if (!confirm("确定删除该历史任务？输出目录也会一并删除，且不可恢复。")) return;
+  const id = selectedId;
+  const resp = await fetch(`/api/tasks/${id}`, { method: "DELETE" });
+  if (!resp.ok) {
+    alert("删除失败：" + (await resp.text()));
+    return;
+  }
+  selectedId = null;
+  latestDetail = null;
+  lastDetailStamp = "";
+  $("detail").style.display = "none";
+  $("detail").innerHTML = "";
+  $("emptyHint").style.display = "";
+  await loadMeta();
+  await loadTasks();
+}
+
+async function loadDetail(force = false) {
+  if (!selectedId) return;
+  const resp = await fetch(`/api/tasks/${selectedId}`);
+  if (!resp.ok) return;
+  const data = await resp.json();
+  const stamp = detailStamp(data);
+  const becameTerminal =
+    latestDetail &&
+    latestDetail.id === data.id &&
+    !isTerminal(latestDetail.status) &&
+    isTerminal(data.status);
+
+  if (!force && stamp === lastDetailStamp) {
+    if (becameTerminal) {
+      latestDetail = data;
+      schedulePolling();
+    }
+    return;
+  }
+
+  const main = $("main");
+  const scrollTop = main.scrollTop;
+  renderDetail(data);
+  lastDetailStamp = stamp;
+  main.scrollTop = scrollTop;
+  schedulePolling();
+}
+
+function zoom(src) {
+  $("lightboxImg").src = src;
+  $("lightbox").classList.add("show");
+}
+
+$("composer").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("submitBtn");
+  btn.disabled = true;
+  try {
+    const body = { goal: $("goal").value.trim() };
+    if ($("style").value.trim()) body.style = $("style").value.trim();
+    if ($("maxIter").value) body.max_iterations = parseInt($("maxIter").value);
+    if ($("plannerModel").value) body.planner_model = $("plannerModel").value;
+    if ($("codeModel").value) body.code_expert_model = $("codeModel").value;
+    if ($("criticModel").value) body.critic_model = $("criticModel").value;
+    const resp = await fetch("/api/tasks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (resp.ok) {
+      const task = await resp.json();
+      $("goal").value = "";
+      await loadTasks();
+      selectTask(task.id);
+    } else {
+      alert("提交失败：" + (await resp.text()));
+    }
+  } finally { btn.disabled = false; }
+});
+
+loadHealth();
+loadMeta();
+loadTasks();
+setInterval(loadHealth, 15000);
+</script>
+</body>
+</html>

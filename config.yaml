@@ -1,0 +1,73 @@
+# Blender Agent 整体配置（API key 放 .env，不要写在这里）
+
+models:
+  planner: "deepseek:deepseek-v4-pro"        # 规划专家（可被单次任务覆盖）
+  code_expert: "deepseek:deepseek-v4-pro"    # Blender 代码专家
+  critic: "google:gemini-3.5-flash"          # 视觉评测专家（必须支持图片输入）
+  # router: "deepseek:deepseek-v4-pro"       # 任务路由（model/inspect）；省略则复用 planner
+  retries_per_model: 3                      # 同模型重试次数，耗尽后顺位下一模型
+
+  planner_fallback:
+    - "deepseek:deepseek-v4-pro"
+    - "zai:glm-5.2"
+    - "moonshotai:kimi-k3"
+  code_expert_fallback:
+    - "deepseek:deepseek-v4-pro"
+    - "zai:glm-5.2"
+    - "moonshotai:kimi-k3"
+  critic_fallback:
+    - "google:gemini-3.5-flash"
+    - "moonshotai:kimi-k3"
+    - "zai:glm-5v-turbo"
+
+  # UI / meta 目录（id 为 pydantic-ai 模型串）
+  catalog:
+    - id: "deepseek:deepseek-v4-pro"
+      label: "DeepSeek V4 Pro"
+      roles: [planner, code_expert]
+      vision: false
+    - id: "zai:glm-5.2"
+      label: "GLM 5.2"
+      roles: [planner, code_expert]
+      vision: false
+    - id: "zai:glm-5v-turbo"
+      label: "GLM 5V Turbo"
+      roles: [critic]
+      vision: true
+    - id: "moonshotai:kimi-k3"
+      label: "Kimi K3"
+      roles: [planner, code_expert, critic]
+      vision: true
+    - id: "google:gemini-3.5-flash"
+      label: "Gemini 3.5 Flash"
+      roles: [critic]
+      vision: true
+  # deepseek-v4-pro / deepseek-reasoner 会产出原生思考；Gemini 主要靠 CritiqueReport.reasoning
+
+blender:
+  host: "localhost"
+  port: 9876                       # blender-mcp addon 的 socket 端口
+  timeout_seconds: 90.0
+
+render:
+  resolution_x: 1280
+  resolution_y: 720
+  engine: "BLENDER_EEVEE_NEXT"     # 快速迭代用 EEVEE；终版可换 CYCLES
+  samples: 32
+  extra_views: 3                   # beauty 之外的正交视角数量
+
+workflow:
+  max_iterations: 3                # 自动修正轮数上限
+  minimum_score: 0.75              # 视觉评测达标分
+  minimum_improvement: 0.02        # 每轮修正的最小改善，低于则回滚并停
+  reset_scene_per_task: false      # true 才会在建模前清空场景；默认保留已有内容
+
+output_dir: "outputs"
+recipes_dir: "recipes"
+skills_dir: "skills"
+
+# 自定义 Hook：按 import 路径动态加载，无需改源码
+# hooks:
+#   - event: before_render
+#     target: "my_hooks:RenderBudgetHook"
+hooks: []

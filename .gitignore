@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+outputs/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+last_task_id.txt
+tmp_task.json
